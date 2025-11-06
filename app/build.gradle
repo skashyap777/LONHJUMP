@@ -1,37 +1,82 @@
 apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
 
 android {
-
-    def version_name = "1.0.3"
-
-    if (project.hasProperty("versName")) {
-        version_name = versName
-    }
-
-    compileSdkVersion 28
-    allprojects {
-        tasks.withType(JavaCompile) {
-            sourceCompatibility = "1.8"
-            targetCompatibility = "1.8"
-        }
-    }
+    namespace "com.cognitech.longjump"
+    compileSdk 34
 
     defaultConfig {
-        applicationId "com.bosch.glm100c.easy_connect"
-        minSdkVersion 19
-        targetSdkVersion 28
-        versionCode 4
-        versionName version_name
+        applicationId "com.cognitech.longjump"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    composeOptions {
+        kotlinCompilerExtensionVersion '1.5.8'
+    }
+
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    packagingOptions {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.txt'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            debuggable true
         }
     }
 }
 
+configurations.all {
+    resolutionStrategy {
+        force 'androidx.compose.compiler:compiler:1.5.8'
+    }
+}
+
 dependencies {
-    implementation files('libs/bosch-mtprotocol.jar')
+
+    // ✅ Jetpack Compose
+    implementation platform('androidx.compose:compose-bom:2024.02.02')
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core'
+    implementation 'androidx.compose.material:material-icons-extended'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+
+    // ✅ Lifecycle & ViewModel
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0'
+
+    // ✅ Navigation for Compose
+    implementation 'androidx.navigation:navigation-compose:2.7.7'
+
+    // ✅ Core + Kotlin extensions
+    implementation 'androidx.core:core-ktx:1.12.0'
+
+    // ✅ Accompanist Permissions (for runtime permission handling)
+    implementation 'com.google.accompanist:accompanist-permissions:0.34.0'
+
+    // ✅ Bosch MT Protocol Library (imported module)
+    implementation project(':bosch-mtprotocol')
+
+    // ✅ Coroutines for async operations
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
 }
