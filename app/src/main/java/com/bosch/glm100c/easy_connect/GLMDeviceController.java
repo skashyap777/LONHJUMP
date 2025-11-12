@@ -47,6 +47,8 @@ public class GLMDeviceController implements MTProtocolEventObserver {
 	private boolean initSyncRequest;
 
 	private boolean ready;
+	
+	private boolean edcAwaitingSecondTrigger;
 
 	public GLMDeviceController(Context context) {
 		super();
@@ -72,6 +74,51 @@ public class GLMDeviceController implements MTProtocolEventObserver {
 		if(isReady()){
 			ready = false;
 			protocol.sendMessage(new LaserOffMessage());
+		}
+	}
+
+	/**
+	 * Triggers a remote measurement on the connected GLM device
+	 * The device will send the measurement result via broadcast
+	 */
+	public void triggerRemoteMeasurement(){
+		if(isReady() && bluetoothDevice != null){
+			if (BluetoothUtils.validateGLM100Name(bluetoothDevice)) {
+				// GLM 100 C device - send trigger via SyncOutputMessage
+				ready = false;
+				final SyncOutputMessage triggerMessage = new SyncOutputMessage();
+				triggerMessage.setSyncControl(SyncOutputMessage.MODE_AUTOSYNC_CONTROL_ON);
+				this.protocol.sendMessage(triggerMessage);
+				Log.d(TAG, "Remote measurement triggered on GLM 100 C...");
+			} else if (BluetoothUtils.validateEDCDevice(bluetoothDevice)) {
+				// EDC device (GLM 50 C) - requires two triggers: first turns laser on, second measures
+				if (!edcAwaitingSecondTrigger) {
+					// First trigger: prepare device
+					final EDCOutputMessage triggerMessage = new EDCOutputMessage();
+					triggerMessage.setSyncControl(EDCOutputMessage.MODE_AUTOSYNC_CONTROL_ON);
+					triggerMessage.setDevMode(1);
+					this.protocol.sendMessage(triggerMessage);
+					edcAwaitingSecondTrigger = true;
+					Log.d(TAG, "EDC Step 1: Prepare (laser on)");
+				} else {
+					// Second trigger: actual measurement
+					final EDCOutputMessage triggerMessage = new EDCOutputMessage();
+					triggerMessage.setSyncControl(EDCOutputMessage.MODE_AUTOSYNC_CONTROL_ON);
+					triggerMessage.setDevMode(1);
+					this.protocol.sendMessage(triggerMessage);
+					edcAwaitingSecondTrigger = false;
+					Log.d(TAG, "EDC Step 2: Trigger measurement");
+				}
+			} else if (BluetoothUtils.validateGISName(bluetoothDevice)) {
+				// GIS device - send trigger via EDCTOutputMessage
+				ready = false;
+				final EDCTOutputMessage triggerMessage = new EDCTOutputMessage();
+				triggerMessage.setSyncControl(EDCTOutputMessage.MODE_AUTOSYNC_CONTROL_ON);
+				triggerMessage.setRemoteMode(EDCTOutputMessage.REMOTE_SET_PING_CYCLE);
+				triggerMessage.setRemoteCtrlData(20);
+				this.protocol.sendMessage(triggerMessage);
+				Log.d(TAG, "Remote measurement triggered on GIS device...");
+			}
 		}
 	}
 
@@ -112,6 +159,7 @@ public class GLMDeviceController implements MTProtocolEventObserver {
 	@Override
 	public void onEvent(MTProtocolEvent event) {
 
+		// Set ready immediately to allow rapid successive triggers
 		ready = true;
 
 		if(event instanceof MtProtocolFatalErrorEvent){
@@ -143,11 +191,30 @@ public class GLMDeviceController implements MTProtocolEventObserver {
 					initSyncRequest = false;
 					return;
 				}
-				Log.d(TAG, "Received EDC: " + message.toString());
 				EDCInputMessage edcMessage = (EDCInputMessage) message;
-				Log.d(TAG, "EDCInputMessageReceived: " + edcMessage.toString());
-				if(edcMessage.getDevMode() == EDCInputMessage.MODE_SINGLE_DISTANCE || edcMessage.getDevMode() == EDCInputMessage.MODE_CONTINUOUS_DISTANCE) {
-					// Handle only distance measurements
+				Log.d(TAG, "EDC received: devMode=" + edcMessage.getDevMode() + ", laserOn=" + edcMessage.getLaserOn() + ", result=" + edcMessage.getResult());
+				
+				// Auto-send second trigger when laser turns on (devMode=0, laserOn=1)
+				// Check flag to ensure we only auto-trigger once per manual trigger
+				if(edcAwaitingSecondTrigger && edcMessage.getDevMode() == 0 && edcMessage.getLaserOn() == 1) {
+					Log.d(TAG, "Laser on detected, auto-sending second trigger");
+					edcAwaitingSecondTrigger = false; // Clear flag immediately to prevent multiple triggers
+					new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+						if(protocol != null && bluetoothDevice != null) {
+							// Send Step 2 command directly (don't call triggerRemoteMeasurement() as flag is now false)
+							final EDCOutputMessage triggerMessage = new EDCOutputMessage();
+							triggerMessage.setSyncControl(EDCOutputMessage.MODE_AUTOSYNC_CONTROL_ON);
+							triggerMessage.setDevMode(1);
+							protocol.sendMessage(triggerMessage);
+							Log.d(TAG, "EDC Step 2: Trigger measurement (auto)");
+						}
+					}, 200); // 200ms delay to let laser stabilize
+				}
+				
+				// Only broadcast measurements with valid results (device sends multiple messages per trigger)
+				if((edcMessage.getDevMode() == EDCInputMessage.MODE_SINGLE_DISTANCE || edcMessage.getDevMode() == EDCInputMessage.MODE_CONTINUOUS_DISTANCE) 
+					&& edcMessage.getResult() > 0.0f && edcMessage.getLaserOn() == 0) {
+					Log.d(TAG, "Broadcasting valid measurement: " + edcMessage.getResult());
 					broadcastMeasurement(ACTION_SYNC_CONTAINER_RECEIVED, edcMessage.getResult());
 				}
 			} else if (message instanceof EDCTInputMessage) { // Exchange Data Container for Thermal device (EDCT) message type used by GIS 1000 C
@@ -212,8 +279,16 @@ public class GLMDeviceController implements MTProtocolEventObserver {
 
 		ready = true;
 
-		initSyncRequest = true;
-		turnAutoSyncOn();
+		initSyncRequest = false;
+
+		if (bluetoothDevice != null) {
+			if (BluetoothUtils.validateGLM100Name(bluetoothDevice) || BluetoothUtils.validateGISName(bluetoothDevice)) {
+				initSyncRequest = true;
+				turnAutoSyncOn();
+			} else {
+				Log.d(TAG, "EDC device detected - manual trigger mode without auto-sync");
+			}
+		}
 	}
 
 	/**

@@ -9,12 +9,7 @@ android {
     }
 
     compileSdkVersion 28
-    allprojects {
-        tasks.withType(JavaCompile) {
-            sourceCompatibility = "1.8"
-            targetCompatibility = "1.8"
-        }
-    }
+    ndkVersion "27.0.12077973"
 
     defaultConfig {
         applicationId "com.bosch.glm100c.easy_connect"
@@ -22,6 +17,11 @@ android {
         targetSdkVersion 28
         versionCode 4
         versionName version_name
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
     }
 
     buildTypes {

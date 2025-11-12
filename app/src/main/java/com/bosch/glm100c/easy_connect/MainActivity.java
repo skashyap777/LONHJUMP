@@ -22,6 +22,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.AdapterView.OnItemClickListener;
+import android.widget.Button;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -49,6 +50,11 @@ public class MainActivity extends Activity implements OnItemClickListener{
 	private GLMDeviceController deviceController;
 	private TextView measTextView;
 	private TextView devTextView;
+	private Button btnStartMeasurement;
+	private View scanningOverlay;
+	private TextView tvDevicesFound;
+	private boolean isScanning = false;
+	private View emptyStateLayout;
 	
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
@@ -68,6 +74,20 @@ public class MainActivity extends Activity implements OnItemClickListener{
 		deviceListView.setOnItemClickListener(this);
 		measTextView = findViewById(R.id.measurement_text_view);
 		devTextView = findViewById(R.id.device_text_view);
+		btnStartMeasurement = findViewById(R.id.btn_start_measurement);
+		btnStartMeasurement.setOnClickListener(v -> startMeasurementActivity());
+		
+		// Initialize scanning overlay
+		scanningOverlay = findViewById(R.id.scanning_overlay);
+		tvDevicesFound = findViewById(R.id.tv_devices_found);
+		
+		// Initialize empty state and scan button
+		emptyStateLayout = findViewById(R.id.empty_state_layout);
+		Button btnScan = findViewById(R.id.btn_scan);
+		btnScan.setOnClickListener(v -> {
+			refreshDeviceList();
+			startDiscovery();
+		});
 	}
 	
 	@Override
@@ -358,6 +378,29 @@ public class MainActivity extends Activity implements OnItemClickListener{
 		});
 
 		deviceArrayAdapter.notifyDataSetChanged();
+		
+		// Update devices found count
+		if (isScanning && tvDevicesFound != null) {
+			int count = devices.size();
+			tvDevicesFound.setText(count + " device" + (count != 1 ? "s" : "") + " found");
+		}
+		
+		// Show/hide empty state based on device count
+		updateEmptyState();
+	}
+	
+	/**
+	 * Update UI to show empty state or device list
+	 */
+	private void updateEmptyState() {
+		ListView deviceListView = findViewById(R.id.device_list_view);
+		if (devices.isEmpty()) {
+			emptyStateLayout.setVisibility(View.VISIBLE);
+			deviceListView.setVisibility(View.GONE);
+		} else {
+			emptyStateLayout.setVisibility(View.GONE);
+			deviceListView.setVisibility(View.VISIBLE);
+		}
 	}
 
 	/**
@@ -366,11 +409,47 @@ public class MainActivity extends Activity implements OnItemClickListener{
 	private void startDiscovery() {
 		if (btService != null) {
 			try {
+				// Show scanning animation
+				showScanningAnimation();
+				
 				btService.startDiscovery();
+				
+				// Hide scanning animation after 5 seconds (scan duration)
+				new android.os.Handler().postDelayed(new Runnable() {
+					@Override
+					public void run() {
+						hideScanningAnimation();
+					}
+				}, 5000);
+				
 			} catch (BluetoothNotSupportedException be) {
 				Log.e(TAG, "Bluetooth not supported");
 				be.printStackTrace();
+				hideScanningAnimation();
 			}
+		}
+	}
+	
+	/**
+	 * Show the scanning animation overlay
+	 */
+	private void showScanningAnimation() {
+		if (scanningOverlay != null) {
+			isScanning = true;
+			scanningOverlay.setVisibility(View.VISIBLE);
+			if (tvDevicesFound != null) {
+				tvDevicesFound.setText("0 devices found");
+			}
+		}
+	}
+	
+	/**
+	 * Hide the scanning animation overlay
+	 */
+	private void hideScanningAnimation() {
+		if (scanningOverlay != null) {
+			isScanning = false;
+			scanningOverlay.setVisibility(View.GONE);
 		}
 	}
 
@@ -380,5 +459,17 @@ public class MainActivity extends Activity implements OnItemClickListener{
 	 */
 	public BLEService getBluetoothService() {
 		return btService;
+	}
+
+	/**
+	 * Start the measurement activity
+	 */
+	private void startMeasurementActivity() {
+		if (btService == null || !btService.isConnected()) {
+			Toast.makeText(this, "Please connect to a device first", Toast.LENGTH_SHORT).show();
+			return;
+		}
+		Intent intent = new Intent(this, MeasurementActivity.class);
+		startActivity(intent);
 	}
 }
